@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>UMN Indigenous research network sociogram</title>
-<meta name="claude:search" content="Interactive sociogram of University of Minnesota faculty, units, centers, programs and resources connected to research with Indigenous communities and Tribal Nations. Users filter, search, inspect each node, edit weights and notes, add nodes and ties, and copy the data as JSON or CSV. It looks like a force-directed network graph with a side panel and verification tables.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@400;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -67,6 +66,20 @@ header p{color:var(--mute);margin:8px 0 0;max-width:820px}
 svg text{font:12px Inter,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--panel);stroke-width:3px;pointer-events:none}
 .legend{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:var(--mute);padding-bottom:6px}
 .legend svg{vertical-align:middle}
+.gwrap{position:relative}
+.shapes{position:absolute;left:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mute);background:color-mix(in srgb,var(--panel) 85%,transparent);padding:6px 8px;border-radius:6px;max-width:calc(100% - 20px);pointer-events:none}
+.shapes svg{vertical-align:middle;margin-right:3px}
+.zoom{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
+.zoom button{background:var(--bg);min-width:44px;font-size:20px;line-height:1}
+#fsx{font-size:14px}
+.results{display:flex;flex-wrap:wrap;gap:6px;padding:0}
+.results:not(:empty){padding:10px 0 0}
+.results button{background:var(--bg);color:var(--teal);font-weight:500;font-size:14px;min-height:36px;padding:4px 10px}
+.results span{font-size:14px;color:var(--mute);align-self:center}
+.main.full{position:fixed;inset:0;z-index:50;background:var(--bg);padding:10px;margin:0;grid-template-columns:minmax(0,1fr) 340px}
+.main.full #graph{height:calc(100vh - 20px);max-height:none}
+.main.full .side{max-height:calc(100vh - 20px)}
+@media(max-width:900px){.main.full{grid-template-columns:minmax(0,1fr);overflow:auto}.main.full #graph{height:75vh}}
 </style>
 <section class="wrap">
 <div class="tools">
@@ -76,11 +89,17 @@ svg text{font:12px Inter,sans-serif;fill:var(--ink);paint-order:stroke;stroke:va
 <label><input type="checkbox" id="labels"> Show all labels</label>
 <label><input type="checkbox" id="team"> Highlight team contacts</label>
 <button class="ghost" id="fit">Re-center layout</button>
+<button id="fs">Full screen</button>
 </div>
+<div id="results" class="results" aria-live="polite"></div>
 <div class="chips" id="chips"></div>
 <div class="legend" id="legend"></div>
-<div class="main">
+<div class="main" id="mainbox">
+<div class="gwrap">
 <svg id="graph" role="img" aria-label="Network graph"></svg>
+<div class="shapes" id="shapes"></div>
+<div class="zoom"><button class="ghost" id="zin" aria-label="Zoom in">+</button><button class="ghost" id="zout" aria-label="Zoom out">−</button><button class="ghost" id="fsx" aria-label="Exit full screen" hidden>Exit full screen</button></div>
+</div>
 <aside class="side" id="side"></aside>
 </div>
 </section>
@@ -101,7 +120,7 @@ ul.plain li{margin:4px 0}
 <div><i style="border-top-width:3px"></i><span><b>Strength 2</b>: formal institutional tie (appointment, affiliation, membership)</span></div>
 <div><i style="border-top-width:1.5px;border-top-style:dashed"></i><span><b>Strength 1</b>: potential or thematic tie, or an approximate whiteboard connection</span></div>
 </div>
-<p class="hint">Node size reflects degree (number of ties). Shape: circle, individual · square, unit or center · diamond, program or resource · triangle, Tribal Nation · star, project team.</p>
+<p class="hint">Node size reflects degree (number of ties). Shape: circle, individual · square, unit or center · diamond, program or resource · triangle, Tribal Nation · star, working group member.</p>
 </div>
 <div>
 <h2>Types of ties</h2>
@@ -109,7 +128,7 @@ ul.plain li{margin:4px 0}
 <li><b>Affiliation</b>: appointment or membership in a unit.</li>
 <li><b>Collaboration</b>: co-authorship, shared project, or joint event.</li>
 <li><b>Whiteboard connection</b>: line drawn by the team, transcribed approximately.</li>
-<li><b>Team contact</b>: the circled initials on the whiteboard (H, W, S, HJ, D, etc.).</li>
+<li><b>Team contact</b>: the circled initials on the whiteboard, now linked to each member (S Stina, W Desmond, HJ Hannah Jo, D Daniel, H possibly Lee).</li>
 <li><b>Resource or service</b>: guidelines, training, or support offices.</li>
 </ul>
 </div>
@@ -185,7 +204,7 @@ textarea{width:100%;min-height:120px;font:13px/1.4 ui-monospace,Menlo,monospace}
 <script>
 {
 const CL={
- hub:["UMN and CURA/RCP team","#0b5d63"],
+ hub:["UMN and CURA/RCP working group","#0b5d63"],
  cla:["CLA: Indigenous studies, history, humanities","#b4532a"],
  inter:["Interdisciplinary centers","#7a4fb0"],
  cfans:["CFANS / NRSM","#2f8a3e"],
@@ -196,21 +215,27 @@ const CL={
  pol:["Humphrey, Sociology, Design","#5d6a75"],
  nac:["Tribal Nations","#127a7a"]
 };
-const TY={persona:"Individual",unidad:"Unit",centro:"Center",programa:"Program",recurso:"Resource",nacion:"Tribal Nation",equipo:"Project team"};
+const TY={persona:"Individual",unidad:"Unit",centro:"Center",programa:"Program",recurso:"Resource",nacion:"Tribal Nation",equipo:"Working group member"};
 const VIA={af:"Affiliation",col:"Collaboration",traz:"Whiteboard connection",cont:"Team contact",rec:"Resource or service"};
 const SRC={P:"Whiteboard",A:"Arabella's list",W:"Public web source"};
 const VER={1:"Verified",2:"Partially verified",0:"Pending confirmation"};
 // [id,label,type,cluster,role,src,ver,url,codes,note]
 const N0=[
 ["umn","University of Minnesota Twin Cities","unidad","hub","Network hub","P",1,"https://twin-cities.umn.edu","",""],
-["rcp","RCP / CURA guidelines group","equipo","hub","Stina Kielsmeier-Cook (RCP Director), Hannah, Desmond, Lee, Lucia, Antonio","PA",1,"https://rcp.umn.edu","","Ego node: the team contacts marked with initials on the whiteboard originate here."],
+["rcp","CURA RCP guidelines working group","unidad","hub","Resilient Communities Project, Center for Urban and Regional Affairs","PA",1,"https://rcp.umn.edu","",""],
+["stina","Stina Kielsmeier-Cook","equipo","hub","Director, Resilient Communities Project (CURA)","P",1,"https://rcp.umn.edu","S",""],
+["desmond","Desmond Woods","equipo","hub","Working group member","P",1,"","W",""],
+["hannahjo","Hannah Jo King","equipo","hub","Working group member","P",1,"","HJ",""],
+["daniel","Daniel Hernández Linares","equipo","hub","Working group member; PhD student, NRSM","P",1,"","D",""],
+["lee","Lee","equipo","hub","Working group member","P",2,"","H?","The initial “H” on the whiteboard may be an “L” for Lee (to confirm)."],
+["lucia","Lucia","equipo","hub","Working group member","P",1,"","",""],
 ["arabella","Arabella Smith-Velleux","persona","hub","PhD student, Humphrey School; MS student, Applied Economics; Kris Nelson GRA (CURA); ISRDI doctoral fellow; COGS government relations liaison","A",1,"","","Shared her contacts on December 10, 2026; will follow up with student and non-UMN contacts."],
 ["ais","Department of American Indian Studies / AIIS PhD","unidad","cla","The first fully established American Indian Studies department (1969); interdisciplinary PhD in American Indian & Indigenous Studies","PW",1,"https://cla.umn.edu/ais","HJ, W, S","Marked with an asterisk on the whiteboard."],
 ["aiisw","American Indian and Indigenous Studies Workshop","programa","cla","Forum for graduate students and faculty working in Indigenous studies","PW",1,"https://cla.umn.edu/ais/engagement-collaboration/american-indian-and-indigenous-studies-workshop","HJ, D",""],
 ["obrien","Jean O'Brien","persona","cla","McKnight and Regents Professor, History; Indigenous histories and settler colonialism","PA",1,"https://cla.umn.edu/about/directory/profile/obrie002","S",""],
-["majhor","Sam Majhor","persona","cla","Unit to be confirmed (listed under AIIS on the whiteboard)","P",0,"","HJ, S","Confirm spelling of surname."],
+["majhor","Samantha (Sam) Majhor","persona","cla","Assistant Professor, American Indian Studies; contemporary Dakota, Ojibwe, and Great Lakes Native literature","PW",1,"https://cla.umn.edu/about/directory/profile/majh0002","HJ, S",""],
 ["hagman","Tamara Hagman","persona","cla","Unit to be confirmed (listed under AIIS on the whiteboard)","P",0,"","W","Confirm spelling of surname."],
-["sumida","Elizabeth Sumida Huaman","persona","cehd","Listed near AIIS/IAS on the whiteboard, with connections drawn to IonE and ICGC","P",0,"","H, W","Confirm unit (possibly OLPD)."],
+["sumida","Elizabeth Sumida Huaman","persona","cla","Professor and Chair, American Indian Studies; Indigenous knowledge systems, land-based education, Indigenous human and earth rights in the Americas","PW",1,"https://cla.umn.edu/about/directory/profile/eshuaman","H, W",""],
 ["hayes","Kat Hayes","persona","cla","Anthropology; challenges narratives of the inevitability of colonial outcomes; former director of RIGS (now RIDGS)","PAW",1,"https://cla.umn.edu/about/directory/profile/kathayes","D",""],
 ["ias","Institute for Advanced Study (IAS)","centro","inter","","P",2,"https://ias.umn.edu","",""],
 ["decol","Decolonization Roundtable","programa","inter","Whiteboard annotation: “What are Tribal needs?”","P",0,"","","Confirm whether this is an active IAS initiative."],
@@ -219,7 +244,7 @@ const N0=[
 ["chang","David Aiona Chang","persona","cla","McKnight Professor, History; Indigenous histories and Native Hawaiian experience","A",1,"https://cla.umn.edu/about/directory/profile/dchang","",""],
 ["ridgs","Center for Race, Indigeneity, Disability, Gender & Sexuality Studies (RIDGS)","centro","inter","University center (formerly the RIGS Initiative, est. 2015); research groups, graduate minor, small grants","PW",1,"https://cla.umn.edu/ridgs/about","",""],
 ["patino","Jimmy Patiño","persona","cla","Chicano & Latino Studies (to be confirmed)","P",0,"","",""],
-["spears","Gabriela Spears-Rico","persona","cla","Chicano & Latino Studies","P",2,"","","Antonio served as a teaching assistant in her course."],
+["spears","Gabriela Spears-Rico","persona","cla","Chicano & Latino Studies","P",2,"","","Daniel served as a teaching assistant in her course."],
 ["pubhist","Heritage Studies & Public History","programa","cla","“Public History + Heritage” on the whiteboard","P",2,"","",""],
 ["hhh","Humphrey School of Public Affairs","unidad","pol","","A",1,"https://www.hhh.umn.edu","",""],
 ["gorzig","Marina Mileo Gorzig","persona","pol","Assistant Professor; former ISRDI postdoctoral fellow; previously with the Harvard Project on Indigenous Governance and Development","A",1,"https://www.hhh.umn.edu/directory/marina-mileo-gorzig","","Co-author with Arabella on Indigenous drowning studies."],
@@ -230,8 +255,8 @@ const N0=[
 ["olpd","Organizational Leadership, Policy & Development (CEHD)","unidad","cehd","","PA",1,"https://olpd.umn.edu","W",""],
 ["stclair","Iyekiyapiwiƞ Darlene St. Clair","persona","cehd","Dakota; Indigeneity in education with Minnesota Tribal Nations; coordinates the Native Studies Summer Workshop for Educators","PAW",1,"https://olpd.umn.edu/darlene-st-clair","HJ",""],
 ["collom","Gresham Collom","persona","cehd","Assistant Professor; Indigeneity in education","PA",1,"https://olpd.umn.edu/gresham-collom","W",""],
-["mexi","“Mexi” (illegible)","persona","cehd","Listed under OLPD on the whiteboard","P",0,"","H","Uncertain transcription."],
-["cosp","COSP (acronym to be confirmed)","unidad","cehd","Written above Cori Bazemore-James on the whiteboard","P",0,"","",""],
+["mexi","Meixi","persona","cehd","Assistant Professor, OLPD (Comparative and International Development Education); Indigenous education, land- and family-based learning","PW",1,"https://olpd.umn.edu/meixi","H",""],
+["cosp","Community of Scholars Program (COSP)","programa","cehd","Graduate School Diversity Office","P",1,"","",""],
 ["bazemore","Cori Bazemore-James","persona","cehd","Lakota; Graduate School Diversity Office; OLPD affiliate faculty; CEHD Tribal liaison","PAW",1,"https://olpd.umn.edu/cori-bazemore-james","",""],
 ["nssw","Native Studies Summer Workshop for Educators","programa","cehd","Annual workshop hosted in rotation by Minnesota Tribal Nations","W",1,"https://olpd.umn.edu/native-studies-summer-workshop-educators","",""],
 ["alexander","Nicola Alexander","persona","cehd","CEHD Tribal liaison","W",1,"https://naa.umn.edu/indigenous-research-resources","",""],
@@ -239,7 +264,7 @@ const N0=[
 ["nrsm","NRSM / Department of Forest Resources","unidad","cfans","","P",1,"https://forestry.umn.edu","",""],
 ["dockry","Mike Dockry","persona","cfans","Associate Professor of Tribal Natural Resource Management; affiliate faculty, American Indian Studies; IonE Fellow","PAW",1,"https://environment.umn.edu/experts/michael-dockry","HJ, S","Involved in the Manoomin research collaboration with Tribal partners."],
 ["ignace","Danielle Ignace","persona","cfans","Associate Professor; impacts of climate change, fire, and introduced species on forest health and Indigenous communities","PA",1,"https://forestry.umn.edu/people/danielle-ignace","",""],
-["davenport","Mae Davenport","persona","cfans","Director of Graduate Studies, NRSM; Director, Center for Changing Landscapes; Manoomin guidebook with Tribal partners","PW",1,"https://wildrice.umn.edu/node/171","D, S","Director of Graduate Studies for Antonio's doctoral program."],
+["davenport","Mae Davenport","persona","cfans","Director of Graduate Studies, NRSM; Director, Center for Changing Landscapes; Manoomin guidebook with Tribal partners","PW",1,"https://wildrice.umn.edu/node/171","D, S","Director of Graduate Studies for Daniel's doctoral program."],
 ["ccl","Center for Changing Landscapes","centro","cfans","","W",1,"","",""],
 ["garbow","Jennifer Garbow","persona","cfans","Ojibwe, Bois Forte; CFANS Tribal Engagement and Outreach Liaison (reports to the Dean)","PW",1,"https://mn.gov/indian-affairs/resources/news-and-updates.jsp?id=1193-682274","HJ, S",""],
 ["medgarden","Native American Medicine Garden","recurso","cfans","CFANS-stewarded garden being re-envisioned in consultation with Tribal Nations","W",1,"","",""],
@@ -294,15 +319,16 @@ const N0=[
 ["n_smsc","Shakopee Mdewakanton Sioux Community","nacion","nac","","W",1,"","",""]
 ];
 // [s,t,via,w,src,note]
+const CODE={S:"stina",W:"desmond",HJ:"hannahjo",D:"daniel",H:"lee"};
 const E0=[
-["umn","ais","af",2,"P"],["umn","olpd","af",2,"P"],["umn","onaa","af",2,"P"],["umn","cfans","af",2,"P"],["umn","ext","af",2,"P"],["umn","caimh","af",2,"P"],["umn","ridgs","af",2,"P"],["umn","coin","af",2,"P"],["umn","icgc","af",2,"P"],["umn","ias","af",2,"P"],["umn","ione","af",2,"P"],["umn","cosp","af",1,"P"],["umn","hhh","af",2,"A"],["umn","nursing","af",2,"A"],["umn","mcwh","af",2,"P"],["umn","pubhist","af",1,"P"],["umn","mcap","af",2,"P"],["umn","isrdi","af",2,"A"],
+["umn","ais","af",2,"P"],["umn","olpd","af",2,"P"],["umn","onaa","af",2,"P"],["umn","cfans","af",2,"P"],["umn","ext","af",2,"P"],["umn","caimh","af",2,"P"],["umn","ridgs","af",2,"P"],["umn","coin","af",2,"P"],["umn","icgc","af",2,"P"],["umn","ias","af",2,"P"],["umn","ione","af",2,"P"],["umn","cosp","af",2,"P"],["umn","hhh","af",2,"A"],["umn","nursing","af",2,"A"],["umn","mcwh","af",2,"P"],["umn","pubhist","af",1,"P"],["umn","mcap","af",2,"P"],["umn","isrdi","af",2,"A"],
 ["cfans","nrsm","af",2,"W"],
 ["ais","aiisw","af",3,"P"],["ais","decol","traz",2,"P","“What are Tribal needs?”"],["ias","decol","traz",2,"P"],
-["obrien","ais","af",2,"P"],["obrien","ias","traz",1,"P"],["hayes","ias","traz",2,"P"],["majhor","ais","af",2,"P"],["hagman","ais","af",2,"P"],["sumida","ais","traz",2,"P"],["sumida","ione","traz",2,"P"],["sumida","icgc","traz",1,"P"],["olpd","sumida","af",1,"P","To be verified"],
+["obrien","ais","af",2,"P"],["obrien","ias","traz",1,"P"],["hayes","ias","traz",2,"P"],["majhor","ais","af",2,"P"],["hagman","ais","af",2,"P"],["sumida","ais","af",3,"PW","Department chair"],["sumida","ione","traz",2,"P"],["sumida","icgc","traz",1,"P"],
 ["hayes","ridgs","af",2,"W","Former director of RIGS"],["hayes","pubhist","traz",2,"P"],["hayes","mcwh","traz",1,"P","Approximate connection"],
 ["nrsm","dockry","af",2,"P"],["nrsm","ignace","af",2,"P"],["nrsm","davenport","af",2,"P"],["dockry","ione","af",2,"PW","IonE Fellow since 2020"],["davenport","ione","traz",2,"P"],["ione","icgc","traz",1,"P"],["dockry","ais","af",2,"W","Affiliate faculty"],["davenport","ccl","af",3,"W","Director"],["ccl","ext","rec",1,"W","Partner in Extension Tribal outreach"],
 ["ext","rsdp","af",2,"P"],["rsdp","sutton","af",2,"P"],["ext","morin","af",2,"PW"],["ext","paige","af",2,"P","Food sovereignty"],["ext","carlson","af",2,"P"],["ext","frtep","af",2,"W"],["morin","frtep","col",2,"W"],["mcap","weske","af",2,"W"],["ext","weske","af",2,"W"],["ext","otto","af",2,"W"],["mcap","n_fdl","col",2,"W","Climate resilience plan"],["mcap","n_gp","col",2,"W","Climate resilience plan"],["mcap","n_bf","col",2,"W","Climate resilience plan"],["mcap","ext","af",1,"W"],["olpd","mcap","traz",1,"P","“Climate Ad. Part.” under OLPD"],
-["olpd","stclair","af",2,"PA"],["olpd","collom","af",2,"PA"],["olpd","mexi","af",1,"P"],["stclair","nssw","col",3,"W","Coordinator"],["olpd","nssw","af",2,"W"],["cosp","bazemore","af",2,"P"],["olpd","bazemore","af",2,"A","Affiliate faculty"],
+["olpd","stclair","af",2,"PA"],["olpd","collom","af",2,"PA"],["olpd","mexi","af",2,"PW"],["stclair","nssw","col",3,"W","Coordinator"],["olpd","nssw","af",2,"W"],["cosp","bazemore","af",2,"P"],["olpd","bazemore","af",2,"A","Affiliate faculty"],
 ["caimh","chosa","af",2,"PW"],["caimh","dionne","af",2,"PW"],["caimh","owen","af",2,"W"],["caimh","ihpa","col",2,"W","Coordinates the alliance"],["nursing","ihpa","col",1,"W"],
 ["ridgs","patino","af",2,"P"],["ridgs","spears","af",2,"P"],["ridgs","castellanos","af",2,"P"],["ais","ridgs","col",1,"W","Graduate minor and workshops for AIIS PhD students"],
 ["cfans","garbow","af",2,"PW"],["garbow","medgarden","col",3,"W"],["cfans","medgarden","af",2,"W"],["cfans","hassel","af",2,"P"],["hassel","nanc","col",3,"PW"],["nanc","n_smsc","col",2,"W","Co-host and funder"],
@@ -311,7 +337,10 @@ const E0=[
 ["hhh","gorzig","af",2,"A"],["hhh","bauerkemper","af",2,"A"],["bauerkemper","ais","af",2,"A"],["child","ais","af",2,"A"],["liebler","isrdi","af",2,"A"],["gorzig","isrdi","af",1,"A","Former postdoctoral fellow"],["nursing","moss","af",2,"A"],["nursing","wilkie","af",2,"A"],["nursing","rennicke","af",2,"A"],
 ["rcp","arabella","col",3,"A","Kris Nelson GRA at CURA"],["arabella","liebler","col",3,"A","Work on Indigenous identity in the Census"],["arabella","gorzig","col",3,"A","Co-author"],["arabella","hhh","af",2,"A"],["arabella","isrdi","af",2,"A"],["arabella","onaa","rec",1,"A","Research resources page"],
 ...["bauerkemper","stclair","collom","bazemore","child","castellanos","obrien","chang","hayes","garciafritz","dockry","ignace","moss","wilkie","rennicke"].map(t=>["arabella",t,"cont",1,"A","In Arabella's network"]),
-["rcp","ais","cont",3,"P","HJ, W, S"],["rcp","aiisw","cont",3,"P","HJ, D"],["rcp","obrien","cont",3,"P","S"],["rcp","majhor","cont",3,"P","HJ, S"],["rcp","hagman","cont",3,"P","W"],["rcp","sumida","cont",3,"P","H, W"],["rcp","hayes","cont",3,"P","D"],["rcp","dockry","cont",3,"P","HJ, S"],["rcp","davenport","cont",3,"P","D, S"],["rcp","stclair","cont",3,"P","HJ"],["rcp","collom","cont",3,"P","W"],["rcp","mexi","cont",2,"P","H"],["rcp","olpd","cont",3,"P","W"],["rcp","chosa","cont",3,"P","W, S"],["rcp","dionne","cont",3,"P","S"],["rcp","castellanos","cont",3,"P","S"],["rcp","garbow","cont",3,"P","HJ, S"],["rcp","hassel","cont",3,"P","HJ"],["rcp","spears","cont",3,"P","Antonio served as her teaching assistant"],["rcp","patino","cont",2,"P"]
+...["stina","desmond","hannahjo","daniel","lee","lucia"].map(t=>["rcp",t,"af",3,"P","Working group member"]),
+["stina","arabella","col",3,"A","Shared her contacts with Stina"],
+...[["ais","HJ, W, S"],["aiisw","HJ, D"],["obrien","S"],["majhor","HJ, S"],["hagman","W"],["sumida","H, W"],["hayes","D"],["dockry","HJ, S"],["davenport","D, S"],["stclair","HJ"],["collom","W"],["mexi","H"],["olpd","W"],["chosa","W, S"],["dionne","S"],["castellanos","S"],["garbow","HJ, S"],["hassel","HJ"]].flatMap(([t,c])=>c.split(", ").map(k=>[CODE[k],t,"cont",k==="H"?2:3,"P",k==="H"?"Initial “H” (possibly Lee, to confirm)":"Initials "+k+" on the whiteboard"])),
+["daniel","spears","cont",3,"P","Teaching assistant in her course"],["rcp","patino","cont",2,"P","Team member to be identified"]
 ];
 const SOURCES=[
 ["RCP team whiteboard (photographs, December 2026)",""],
@@ -329,7 +358,7 @@ const SOURCES=[
 ["Michael Dockry, Institute on the Environment","https://environment.umn.edu/experts/michael-dockry"]
 ];
 
-const KEY="umn-indigenous-sociogram-en-v1";
+const KEY="umn-indigenous-sociogram-en-v2";
 const base=()=>({nodes:N0.map(a=>({id:a[0],label:a[1],type:a[2],cluster:a[3],role:a[4],src:a[5],ver:a[6],url:a[7],codes:a[8],note:a[9]})),edges:E0.map(a=>({s:a[0],t:a[1],via:a[2],w:a[3],src:a[4],note:a[5]||""}))});
 let D;try{D=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!D||!D.nodes)D=base();
@@ -353,7 +382,20 @@ $("srcs").innerHTML=SOURCES.map(([t,u])=>u?`<li><a href="${u}" target="_blank" r
 function fillSelects(){const o=[...D.nodes].sort((a,b)=>a.label.localeCompare(b.label)).map(n=>`<option value="${esc(n.id)}">${esc(n.label)}</option>`).join("");$("eS").innerHTML=o;$("eT").innerHTML=o}
 
 const svg=d3.select("#graph");const g=svg.append("g");const gl=g.append("g"),gn=g.append("g"),gt=g.append("g");
-svg.call(d3.zoom().scaleExtent([.25,4]).on("zoom",e=>g.attr("transform",e.transform)));
+const zoom=d3.zoom().scaleExtent([.25,6]).on("zoom",e=>g.attr("transform",e.transform));svg.call(zoom);
+$("zin").onclick=()=>svg.transition().duration(250).call(zoom.scaleBy,1.4);
+$("zout").onclick=()=>svg.transition().duration(250).call(zoom.scaleBy,1/1.4);
+const focusOn=id=>{const d=nodes.find(n=>n.id===id);if(!d||d.x==null)return;const W=svg.node().clientWidth,H=svg.node().clientHeight;svg.transition().duration(500).call(zoom.transform,d3.zoomIdentity.translate(W/2,H/2).scale(2).translate(-d.x,-d.y))};
+const shp=(t,c)=>`<svg width="14" height="14" viewBox="-7 -7 14 14"><path d="${d3.symbol(t,30)()}" fill="${c}"/></svg>`;
+$("shapes").innerHTML=[[d3.symbolCircle,"Individual"],[d3.symbolSquare,"Unit or center"],[d3.symbolDiamond,"Program or resource"],[d3.symbolTriangle,"Tribal Nation"],[d3.symbolStar,"Working group member"]].map(([t,l])=>`<span>${shp(t,"var(--mute)")}${l}</span>`).join("");
+const box=$("mainbox");
+const setFull=on=>{box.classList.toggle("full",on);$("fsx").hidden=!on;$("fs").textContent=on?"Exit full screen":"Full screen";document.body.style.overflow=on?"hidden":"";setTimeout(()=>render(),50)};
+$("fs").onclick=()=>{const on=!box.classList.contains("full");setFull(on);try{if(on&&box.requestFullscreen)box.requestFullscreen().catch(()=>{});else if(!on&&document.fullscreenElement)document.exitFullscreen().catch(()=>{})}catch(e){}};
+$("fsx").onclick=()=>{setFull(false);try{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}catch(e){}};
+document.addEventListener("fullscreenchange",()=>{if(!document.fullscreenElement&&box.classList.contains("full"))setFull(false)});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&box.classList.contains("full"))setFull(false)});
+function results(){const q=$("q").value.trim().toLowerCase(),R=$("results");if(!q){R.innerHTML="";return}const hits=D.nodes.filter(n=>(n.label+" "+n.role+" "+n.note).toLowerCase().includes(q));R.innerHTML=hits.length?`<span>${hits.length} match${hits.length>1?"es":""}:</span>`+hits.slice(0,30).map(n=>`<button data-id="${esc(n.id)}">${esc(n.label)}</button>`).join(""):"<span>No matches</span>"}
+$("results").onclick=e=>{const b=e.target.closest("button[data-id]");if(!b)return;select(b.dataset.id);setTimeout(()=>focusOn(b.dataset.id),60)};
 let sim,nodes=[],links=[];
 const deg=new Map();
 function visible(){
@@ -372,7 +414,7 @@ function render(){
  deg.clear();D.edges.forEach(e=>{deg.set(e.s,(deg.get(e.s)||0)+1);deg.set(e.t,(deg.get(e.t)||0)+1)});
  const W=svg.node().clientWidth,H=svg.node().clientHeight;
  const r=d=>5+Math.sqrt(deg.get(d.id)||1)*3;
- const teamSet=new Set(D.edges.filter(e=>e.s==="rcp"&&e.via==="cont").map(e=>e.t));
+ const tm=new Set(D.nodes.filter(n=>n.type==="equipo").map(n=>n.id).concat("rcp"));const teamSet=new Set(D.edges.filter(e=>tm.has(e.s)&&e.via==="cont").map(e=>e.t).concat([...tm]));
  const hiTeam=$("team").checked;
  const L=gl.selectAll("line").data(links,d=>d.s+">"+d.t);L.exit().remove();
  L.enter().append("line").merge(L).attr("stroke",d=>VC[d.via]||"#888").attr("stroke-opacity",d=>hiTeam&&d.via!=="cont"?.12:.55).attr("stroke-width",d=>d.w===3?3.5:d.w===2?2:1.2).attr("stroke-dasharray",d=>d.via==="traz"||d.w===1?"4 3":null);
@@ -386,7 +428,7 @@ function render(){
   .attr("stroke",d=>d.id===sel?"var(--ink)":d.ver==0?"#cf222e":"var(--panel)")
   .attr("stroke-width",d=>d.id===sel?3:d.ver==0?2:1.5)
   .attr("stroke-dasharray",d=>d.ver==0&&d.id!==sel?"2 2":null)
-  .attr("opacity",d=>{if(q&&!(d.label+" "+d.role+" "+d.note).toLowerCase().includes(q))return .15;if(hiTeam&&!teamSet.has(d.id)&&d.id!=="rcp")return .2;return 1})
+  .attr("opacity",d=>{if(q&&!(d.label+" "+d.role+" "+d.note).toLowerCase().includes(q))return .15;if(hiTeam&&!teamSet.has(d.id))return .2;return 1})
   .select("title").text(d=>d.label);
  const all=$("labels").checked;
  const T=gt.selectAll("text").data(nodes,d=>d.id);T.exit().remove();
@@ -402,8 +444,8 @@ function tick(){
  gt.selectAll("text").attr("x",d=>d.x).attr("y",d=>d.y);
 }
 function stats(){
- const p=D.nodes.filter(n=>n.type==="persona").length,u=D.nodes.length-p,pend=D.nodes.filter(n=>n.ver==0).length,team=D.edges.filter(e=>e.s==="rcp").length;
- $("stats").innerHTML=[[p,"individuals"],[u,"units, centers, programs, and resources"],[D.edges.length,"ties"],[team,"direct team contacts"],[pend,"nodes pending confirmation"]].map(([n,l])=>`<div><b>${n}</b><span>${l}</span></div>`).join("");
+ const p=D.nodes.filter(n=>n.type==="persona").length,u=D.nodes.length-p,pend=D.nodes.filter(n=>n.ver==0).length,tm=new Set(D.nodes.filter(n=>n.type==="equipo").map(n=>n.id).concat("rcp")),team=new Set(D.edges.filter(e=>tm.has(e.s)&&e.via==="cont").map(e=>e.t)).size;
+ $("stats").innerHTML=[[p,"individuals"],[u,"units, centers, programs, and resources"],[D.edges.length,"ties"],[team,"people and units the working group knows directly"],[pend,"nodes pending confirmation"]].map(([n,l])=>`<div><b>${n}</b><span>${l}</span></div>`).join("");
  $("pend").innerHTML=D.nodes.filter(n=>n.ver!=1).map(n=>`<tr><td><a href="#" data-id="${esc(n.id)}">${esc(n.label)}</a></td><td>${esc(n.note||n.role||"Verify unit and role")}</td><td>${esc(n.src.split("").map(s=>SRC[s]).join(", "))} · ${VER[n.ver]}</td></tr>`).join("");
  fillSelects();
 }
@@ -412,7 +454,7 @@ $("pend").onclick=e=>{const a=e.target.closest("a[data-id]");if(!a)return;e.prev
 function select(id){sel=id;side();render()}
 function side(){
  const m=byId(),n=m.get(sel),S=$("side");
- if(!n){S.innerHTML=`<h3>Select a node</h3><p class="meta">The panel shows the node's role, data provenance, weighted ties by type, and an editing form.</p><p class="hint">Drag nodes to rearrange; scroll or pinch to zoom. Nodes with a dashed red outline are pending confirmation.</p><p class="hint">Tip: enable “Highlight team contacts” to see only the people the team already knows.</p>`;return}
+ if(!n){S.innerHTML=`<h3>Select a node</h3><p class="meta">The panel shows the node's role, data provenance, weighted ties by type, and an editing form.</p><p class="hint">Drag nodes to rearrange; scroll or pinch to zoom. Nodes with a dashed red outline are pending confirmation.</p><p class="hint">Tip: enable “Highlight team contacts” to see only the people the working group already knows. Search results appear as buttons under the search bar; select one to zoom to that node.</p>`;return}
  const es=D.edges.filter(e=>e.s===n.id||e.t===n.id).sort((a,b)=>b.w-a.w);
  S.innerHTML=`<h3>${esc(n.label)}</h3>
 <div class="meta">${TY[n.type]||esc(n.type)} · ${esc(CL[n.cluster]?.[0]||n.cluster)}</div>
@@ -447,6 +489,8 @@ $("cEdges").onclick=()=>copy([csv(["from","to","type","strength","source","note"
 $("imp").onclick=()=>{try{const x=JSON.parse($("io").value);if(!x.nodes||!x.edges)throw 0;D=x;save();sel=null;side();render();msg("Data imported")}catch(e){msg("The text is not a valid sociogram JSON")}};
 $("reset").onclick=()=>{const b=$("reset");if(b.dataset.c!=="1"){b.dataset.c="1";b.textContent="Confirm: local edits will be lost";return}b.dataset.c="";b.textContent="Restore base version";D=base();save();sel=null;side();render();msg("Base version restored")};
 ["q","wmin","onlyV","labels","team"].forEach(id=>$(id).addEventListener("input",render));
+$("q").addEventListener("input",results);
+$("q").addEventListener("keydown",e=>{if(e.key==="Enter"){const b=$("results").querySelector("button[data-id]");if(b)b.click()}});
 $("fit").onclick=()=>{nodes.forEach(n=>{n.x=n.y=undefined;n.vx=n.vy=0});render()};
 const ro=new ResizeObserver(()=>{if(sim)render()});ro.observe($("graph"));
 side();render();
